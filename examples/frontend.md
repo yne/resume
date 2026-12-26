@@ -1,4 +1,4 @@
-# John **Doo**
+# John Doo
 ![profile image](https://thispersondoesnotexist.com/random-person.jpeg)
 Frontend Developer
 

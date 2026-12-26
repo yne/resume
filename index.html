@@ -6,7 +6,10 @@
 <style>
 	/*======= GLOBAL =======*/
 	*{padding:0;margin:0;}
-	body{background:#FFF;font-family:sans-serif;color:#444;display:grid;column-gap: 1em;grid:"h h" "s a"/1fr 3fr}
+	.resume{background:#FFF;font-family:sans-serif;color:#444;display:grid;column-gap: 1em;grid:"h h" auto "s a" 1fr/1fr 2fr;}
+	.editor{display:grid;grid-template-columns:auto 1fr;min-height:100dvh;margin:0}
+	@media print { .editor { display:none; } }
+	textarea{padding: 1em; resize: horizontal; min-width: 40ch;}
 	h1{font-size:1.1em;font-weight: 800;padding: 1em 0 .5em 0;text-transform:capitalize}
 	ul{font-size: .8em;}
 	a:any-link{color:#448;text-decoration:inherit;}
@@ -74,28 +77,35 @@
 		<br>
 		<b>Export as PDF:</b> using the browser <b>print</b> dialog
 		<b>Generate #gzip:</b> Shift+G will update the current URI</b>
+		<b>Live <a href="#editor">#editor</a>:</b> preview your change in realtime</b>
 	</form>
 </template>
 <script type=module>
-import md2dom from "https://unpkg.com/md2dom@24.2.9/md2dom.js";
+import md2dom from "https://unpkg.com/md2dom@25.8.11/md2dom.js";
 const mdParser = new md2dom();
 const rainbow = (i) => ['6CE0F1','FB4485','FDA333','C2E15F','D3A4F9'][i%5];
 const home = document.getElementById('home').innerHTML;
 let source = ''; // displayed resume, ready for gzip: share
+const el = (tag, props={}, ch=[]) => ch.reduce((e,c) => (e.append(c),e),Object.assign(document.createElement(tag),props));
 (document.body.onhashchange = function(ev) {
-	let url = location.hash.replace(/^#/,'');
-	if (!url) {
+	let hash = location.hash.replace(/^#/,'');
+	document.body.className = hash == "editor" ? "editor" : "resume";
+	if (!hash) {
 		source = '';
 		document.body.innerHTML = home;
 		document.forms[0].onchange = function(ev) {
 			Object.assign(new FileReader(), {onload(ev){show(ev.target.result)}}).readAsText(ev.target.files[0])
 		}
-	} else if (url.startsWith('gzip:')) {
-		gunzip(url.slice('gzip:'.length)).then(show).catch(e=>document.body.replaceChildren(el("pre",{},["gzip: ",e])))
-	} else if (url.startsWith('gist:')) {
-		fetch(`https://gist.githubusercontent.com/${url.slice('gist:'.length)}/raw/`).then(r=>r.text()).then(show)
+	} else if (hash == "editor") {
+		const preview = el("div",{className:"resume"}),editor = el("textarea",{value:source,oninput(){show(source=this.value,preview)}});
+		if(!source)fetch("examples/embedded.md").then(e=>e.text()).then(e=>editor.oninput(editor.value=source=e));
+		document.body.replaceChildren(editor,preview);
+	} else if (hash.startsWith('gzip:')) {
+		gunzip(hash.slice('gzip:'.length)).then(show).catch(e=>document.body.replaceChildren(el("pre",{},["gzip: ",e])))
+	} else if (hash.startsWith('gist:')) {
+		fetch(`https://gist.githubusercontent.com/${hash.slice('gist:'.length)}/raw`).then(r=>r.text()).then(show)
 	} else {
-		fetch(url).then(r=>r.text()).then(show)
+		fetch(hash).then(r=>r.text()).then(show)
 	}
 })();
 document.addEventListener('keydown', async (ev) => {
@@ -111,7 +121,6 @@ async function gunzip(b64) {
 	const buf = Uint8Array.from(atob(b64.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
 	return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
 }
-const el = (tag, props={}, ch=[]) => ch.reduce((e,c) => (e.append(c),e),Object.assign(document.createElement(tag),props));
 function json2sections(text) {
 	const {basics:{name,label,image,location=[],email,phone,url,profiles=[]}={},languages,skills,interests,references,$comment,$schema,...article} = JSON.parse(text);
 	const addr = [["address"],["postalCode","city"],["countryCode","region"]].map(g=>g.map(l=>location[l]).join(' ')).join('\n')
@@ -136,10 +145,10 @@ function json2sections(text) {
 	return [[el('h1',{innerText:name}),image?el('img',{src:image}):el('span'),el('p',{innerText:label})], toHtml(aside,toLiAside),toHtml(article,toLiArticle)]
 }
 const md2sections = (text) => text.split(/\s*(?:\*\*\*+|---+|___+)\s*/).map(e => mdParser.parse(e));
-function show(text) {
+function show(text,into=document.body) {
 	source = text;
 	const [header,aside,article] = text.startsWith('{') ? json2sections(text) : md2sections(text);
-	document.body.replaceChildren(el('header',{},[...header]),el('aside', {}, [...aside]),el('article',{},[...article]));
+	into.replaceChildren(el('header',{},[...header]),el('aside', {}, [...aside||[]]),el('article',{},[...article||[]]));
 	document.querySelectorAll('article>h1').forEach((h1,i) => h1.innerHTML = h1.textContent.replace(/^(...)(.*)/, `<span style="color:#${rainbow(i)}">$1</span>$2`));
 	document.title = document.querySelector("header").innerText.replace(/\n+/,' - ')
 }
