@@ -60,17 +60,20 @@
 </style>
 <template id="home">
 	<form style="white-space: pre;font-family: monospace;margin: auto;display: table;">
-		Render a <a href="https://github.com/friggeri">Friggeri</a>-Themed Resume using either:
+		Render a <a href="https://github.com/friggeri">Friggeri</a>-Themed Resume from:
 		- a given markdown or <a href="https://www.jsonresume.org/schema">jsonresume</a> file: <input type="file" />
-		- a gist identifier <a href="#yne/5b2893e0ea208583648573668a8fb0e9">#user/hash</a> (<a
+		- a <a href="#gist:yne/5b2893e0ea208583648573668a8fb0e9">#gist:user/hash</a> (<a
 			href="https://gist.github.com/yne/5b2893e0ea208583648573668a8fb0e9">source</a>)
-		- some examples:
+		- a <a href="#gzip:H4sIAAAAAAAAA42SUW_aMBDH3_0pbuKFWkmTQEuBp0Gg2ipA1bJW7Soe3OQIXhNfZDtAvn3llLVifdj8Yvnu_Lu_7v4duKGtAs5nRJyzL0-Vpo0sEGQpclx3t9ZWZhwEditNhdqQygiNIosHaex5SmVwxq41KYsqgxnusKAKNWP-8TDWgZiUFallPjyVQhZf8SDKqkD3e911EUvjvxNnrjqMoNeHi0sYXMFwtO5aLMZh2O9Hvf7F5eBqOGqrJlmm0Zg3seMgIFOek84Dl4ylbSCmWlndOCkLofJa5GiYD99-LhcexEniwY3YiSTVsrKu6FqLEvekXwy7r9GDHyhS666sPniwqg9t1bSWRbYpaM98uJcWPVjdLj2YimcsXD6xQmVCZ67V92ioPJhEUeMwpiJl5A4hQyNzdTqseVanwkpyYeiF0cDvhdGQ-bBc3HkwRf2CBTbMB86XwljUQBtIUokqRc5BKpgJK_5EGOMO0nOQAeMwS-48WJCBicqxQMM4cD4V6RYL-kyKqaxq1-Kd1oH5oUJ9fDmBvdBftTM4kTaZxu1voRrO4bNBYK5yqdA5pRU4dAJHjMMK9_BI-qUV9vD4C2LSFel2Iv8isQ7cavqNqTVO20xYZP77yp1Vjml4-HB2Lu22fm6d3ChsTcN8t5nWDu0e-BuKf6D4_6E4MH6KegWJpvywcAMAAA">#gzip:</a> self containing URI
+		- a uri to the markdow, example:
 		  * <a href="#examples/frontend.md">frontend.md</a> (<a href="examples/frontend.md">source</a>)
 		  * <a href="#examples/data_science.md">data_science.md</a> (<a href="examples/data_science.md">source</a>)
 		  * <a href="#examples/embedded.md">embedded.md</a> (<a target=blank href="examples/embedded.md">source</a>)
 		  * <a href="#examples/example.resume.json">programmer.json</a> (<a target=blank href="examples/example.resume.json">source</a>)
 		<br>
-		Then, export as PDF using the browser <b>print</b> dialog
+		<br>
+		<b>Export as PDF:</b> using the browser <b>print</b> dialog
+		<b>Generate #gzip:</b> Shift+G will update the current URI</b>
 	</form>
 </template>
 <script type=module>
@@ -78,45 +81,65 @@ import md2dom from "https://unpkg.com/md2dom@24.2.9/md2dom.js";
 const mdParser = new md2dom();
 const rainbow = (i) => ['6CE0F1','FB4485','FDA333','C2E15F','D3A4F9'][i%5];
 const home = document.getElementById('home').innerHTML;
+let source = ''; // displayed resume, ready for gzip: share
 (document.body.onhashchange = function(ev) {
 	let url = location.hash.replace(/^#/,'');
 	if (!url) {
+		source = '';
 		document.body.innerHTML = home;
 		document.forms[0].onchange = function(ev) {
 			Object.assign(new FileReader(), {onload(ev){show(ev.target.result)}}).readAsText(ev.target.files[0])
 		}
+	} else if (url.startsWith('gzip:')) {
+		gunzip(url.slice('gzip:'.length)).then(show).catch(e=>document.body.replaceChildren(el("pre",{},["gzip: ",e])))
+	} else if (url.startsWith('gist:')) {
+		fetch(`https://gist.githubusercontent.com/${url.slice('gist:'.length)}/raw/`).then(r=>r.text()).then(show)
 	} else {
-		fetch(url.split('.').length==1?`https://gist.githubusercontent.com/${url}/raw/`:url).then(r=>r.text()).then(show)
+		fetch(url).then(r=>r.text()).then(show)
 	}
 })();
-const $ = (tag, props={}, ch=[]) => ch.reduce((e,c) => (e.appendChild(c),e),Object.assign(document.createElement(tag),props));
+document.addEventListener('keydown', async (ev) => {
+	if (!source || !ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey || ev.key.toUpperCase() != 'G') return;
+	location.hash = 'gzip:' + await gzip(source);
+});
+// text <=> gzip <=> base64url (URL-safe alphabet, no padding)
+async function gzip(text) {
+	const buf = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+	return btoa(Array.from(new Uint8Array(buf), b => String.fromCharCode(b)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function gunzip(b64) {
+	const buf = Uint8Array.from(atob(b64.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+	return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+const el = (tag, props={}, ch=[]) => ch.reduce((e,c) => (e.append(c),e),Object.assign(document.createElement(tag),props));
 function json2sections(text) {
 	const {basics:{name,label,image,location=[],email,phone,url,profiles=[]}={},languages,skills,interests,references,$comment,$schema,...article} = JSON.parse(text);
 	const addr = [["address"],["postalCode","city"],["countryCode","region"]].map(g=>g.map(l=>location[l]).join(' ')).join('\n')
 	const aside = {contact:[{name:addr},{name:phone,url:`tel:${phone}`},{name:email,url:`mailto:${email}`},{url,name:url},...profiles.map(p=>({url:p.url,name:p.network+':'+p.username}))].filter(o=>o.name),languages,skills,references,interests};
-	const toDate = (start,end=null,now=new Date().toDateString()) => $('time',{dateTime:start}, [
-		new Text([start && new Date(start).getFullYear(), end && (now==(new Date(end)).toDateString() ? "now" : new Date(end).getFullYear())].filter(a=>a).join('-')),$('br'),
-		...end?[$('small',{innerText:((m)=>(m>12?(m/12).toPrecision(2)+' Years':m+' Months'))((new Date(end) - new Date(start))/2629746000|0)})]:[]
+	const toDate = (start,end=null,now=new Date().toDateString()) => el('time',{dateTime:start}, [
+		new Text([start && new Date(start).getFullYear(), end && (now==(new Date(end)).toDateString() ? "now" : new Date(end).getFullYear())].filter(a=>a).join('-')),el('br'),
+		...end?[el('small',{innerText:((m)=>(m>12?(m/12).toPrecision(2)+' Years':m+' Months'))((new Date(end) - new Date(start))/2629746000|0)})]:[]
 	]);
-	const toLiAside = (val) => $("ul",{},[$('li',{}, [ $("a",{[val.url?"href":""]:val.url},[
-		$("b", {innerText:val.name||val.language}),
-		$("span", {innerText:val.reference||val.fluency||val.level||'',classList:"par"}),
-		$("div", {}, (val.keywords||[]).map((t)=>[$("kbd",{innerText:t}),new Text(" ")]).flat())
+	const toLiAside = (val) => el("ul",{},[el('li',{}, [ el("a",{[val.url?"href":""]:val.url},[
+		el("b", {innerText:val.name||val.language}),
+		el("span", {innerText:val.reference||val.fluency||val.level||'',classList:"par"}),
+		el("div", {}, (val.keywords||[]).map((t)=>[el("kbd",{innerText:t}),new Text(" ")]).flat())
 	])])]) ;
-	const toLiArticle = (val) => $("ul",{},[
-		$('li',{},[toDate(val.date||val.releaseDate||val.startDate,val.endDate?.startsWith?.("2999")?new Date().toISOString().slice(0,10):val.endDate)]),
-		$('li',{},[new Text(val.position||val.institution||val.issuer||val.publisher||val.awarder)]),
-		$('li',{},[$("a",{[val.url?"href":""]:val.url, innerText:val.name||val.title||val.organization||val.studyType||''}),new Text(" : "+(val.description||val.area||''))]),
-		$('li',{},[new Text(val.summary)]),
-		$('li',{},(val.highlights||val.keywords||val.courses||[]).map((t)=>[$("kbd",{innerText:t}),new Text(" ")]).flat())
+	const toLiArticle = (val) => el("ul",{},[
+		el('li',{},[toDate(val.date||val.releaseDate||val.startDate,val.endDate?.startsWith?.("2999")?new Date().toISOString().slice(0,10):val.endDate)]),
+		el('li',{},[new Text(val.position||val.institution||val.issuer||val.publisher||val.awarder)]),
+		el('li',{},[el("a",{[val.url?"href":""]:val.url, innerText:val.name||val.title||val.organization||val.studyType||''}),new Text(" : "+(val.description||val.area||''))]),
+		el('li',{},[new Text(val.summary)]),
+		el('li',{},(val.highlights||val.keywords||val.courses||[]).map((t)=>[el("kbd",{innerText:t}),new Text(" ")]).flat())
 	]);
-	const toHtml = (obj,toLi) => Object.entries(obj).filter(([k,v])=>v&&v.length).map(([k,v])=>[$('h1',{innerText:k}),...v.map(v=>toLi(v))]).flat()
-	return [[$('h1',{innerText:name}),image?$('img',{src:image}):$('span'),$('p',{innerText:label})], toHtml(aside,toLiAside),toHtml(article,toLiArticle)]
+	const toHtml = (obj,toLi) => Object.entries(obj).filter(([k,v])=>v&&v.length).map(([k,v])=>[el('h1',{innerText:k}),...v.map(v=>toLi(v))]).flat()
+	return [[el('h1',{innerText:name}),image?el('img',{src:image}):el('span'),el('p',{innerText:label})], toHtml(aside,toLiAside),toHtml(article,toLiArticle)]
 }
 const md2sections = (text) => text.split(/\s*(?:\*\*\*+|---+|___+)\s*/).map(e => mdParser.parse(e));
 function show(text) {
+	source = text;
 	const [header,aside,article] = text.startsWith('{') ? json2sections(text) : md2sections(text);
-	document.body.replaceChildren($('header',{},[...header]),$('aside', {}, [...aside]),$('article',{},[...article]));
+	document.body.replaceChildren(el('header',{},[...header]),el('aside', {}, [...aside]),el('article',{},[...article]));
 	document.querySelectorAll('article>h1').forEach((h1,i) => h1.innerHTML = h1.textContent.replace(/^(...)(.*)/, `<span style="color:#${rainbow(i)}">$1</span>$2`));
 	document.title = document.querySelector("header").innerText.replace(/\n+/,' - ')
 }
